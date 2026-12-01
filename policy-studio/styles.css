@@ -605,6 +605,7 @@ main {
   background: #fff;
 }
 .viewport {
+  width: 100%;
   position: relative;
   aspect-ratio: 1.86;
   min-height: 158px;
@@ -948,6 +949,7 @@ textarea {
   object-fit: cover;
 }
 .fallback-note {
+  z-index: 3;
   position: absolute;
   bottom: 8px;
   left: 12px;
@@ -2198,4 +2200,85 @@ textarea {
   color: #815525;
   font-size: 12px;
   line-height: 1.45;
+}
+
+#camera-view {
+  margin-left: auto;
+  min-width: 0;
+  border: 1px solid #ccdbd2;
+  border-radius: 6px;
+  background-color: #f7faf8;
+  padding: 4px 6px;
+  color: #294737;
+  font: 600 12px var(--sans);
+  cursor: pointer;
+}
+.camera-tag,
+.camera-tile-label {
+  z-index: 2;
+  border: 1px solid #659889;
+  background: #142a29ed;
+  color: #d5f7e9;
+  border-radius: 4px;
+  padding: 2px 5px;
+  white-space: nowrap;
+  font: 600 10px var(--mono);
+}
+.camera-tag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+}
+.camera-tag:hover,
+.camera-tile-button:hover .camera-tile-label {
+  background: #235b48;
+}
+.camera-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  pointer-events: none;
+}
+.camera-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+.camera-tile-button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  pointer-events: auto;
+}
+.camera-tile-button:focus-visible {
+  outline-offset: -2px;
+}
+.camera-tile-label {
+  position: absolute;
+  left: 6px;
+  top: 5px;
+  pointer-events: auto;
+}
+.camera-tile img,
+.camera-still {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #101b20;
+  display: block;
+}
+.camera-still {
+  position: absolute;
+  inset: 0;
+}
+.viewport[data-view='grid'] {
+  height: clamp(225px, 29vh, 345px);
+  max-height: none;
+}
+.viewport:not([data-view='overview']) canvas {
+  cursor: default;
+  touch-action: auto;
 }

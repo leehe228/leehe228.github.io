@@ -42,6 +42,7 @@ const Workcell = (() => {
     renderer,
     scene,
     camera,
+    cameraViews,
     canvas,
     target,
     orbit,
@@ -655,7 +656,8 @@ const Workcell = (() => {
     if (canvas && scene && robot.left && robot.right) draw();
   }
   function resetView() {
-    orbit = { angle: -0.57, tilt: 0.34, r: 2.25 };
+    orbit = { angle: -0.8, tilt: 0.43, r: 3.1 };
+    cameraViews?.show('overview');
     setCamera();
   }
   function init(el) {
@@ -670,6 +672,7 @@ const Workcell = (() => {
         'afterbegin',
         '<img class="fallback" src="assets/workcell.jpg" alt="M80 양팔 작업 셀"><span class="fallback-note">정지 뷰 · WebGL 미지원</span>',
       );
+      cameraViews = CameraViews.attach(el, null);
       return false;
     }
     canvas = renderer.domElement;
@@ -685,7 +688,7 @@ const Workcell = (() => {
     scene.fog = new THREE.FogExp2(0x17242b, 0.14);
     camera = new THREE.PerspectiveCamera(34, 1, 0.05, 25);
     camera.up.set(0, 0, 1);
-    target = new THREE.Vector3(-0.11, 0, 0.415);
+    target = new THREE.Vector3(0.02, 0, 0.42);
     resetView();
     scene.add(new THREE.HemisphereLight(0xecf4ff, 0x738b92, 2.7));
     const sun = new THREE.DirectionalLight(0xffffff, 2.4);
@@ -754,13 +757,23 @@ const Workcell = (() => {
       mats(0x51bfa0, 0.2),
     ];
     armNames.forEach((arm) => makeRobot(arm, geometry, materials));
+    cameraViews = CameraViews.attach(el, {
+      scene,
+      renderer,
+      overviewCamera: camera,
+      redraw() {
+        needsDraw = true;
+        draw();
+      },
+    });
     let pointer = null;
     canvas.onpointerdown = (e) => {
+      if (el.dataset.view !== 'overview') return;
       pointer = [e.clientX, e.clientY];
       canvas.setPointerCapture(e.pointerId);
     };
     canvas.onpointermove = (e) => {
-      if (!pointer) return;
+      if (!pointer || el.dataset.view !== 'overview') return;
       orbit.angle -= (e.clientX - pointer[0]) * 0.008;
       orbit.tilt = clamp(
         orbit.tilt + (e.clientY - pointer[1]) * 0.005,
@@ -774,6 +787,7 @@ const Workcell = (() => {
     canvas.addEventListener(
       'wheel',
       (e) => {
+        if (el.dataset.view !== 'overview') return;
         e.preventDefault();
         orbit.r = clamp(orbit.r * Math.exp(e.deltaY * 0.0015), 1.2, 4);
         setCamera();
@@ -861,7 +875,7 @@ const Workcell = (() => {
   }
   function draw() {
     if (renderer && needsDraw) {
-      renderer.render(scene, camera);
+      cameraViews.draw();
       needsDraw = false;
     }
   }

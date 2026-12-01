@@ -9,7 +9,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a7357'/%3E%3Cpath d='M8 7h5v14h11v5H8z' fill='white'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="styles.css?v=3" />
+    <link rel="stylesheet" href="styles.css?v=4" />
   </head>
   <body>
     <header class="mast">
@@ -140,16 +140,21 @@
           <section class="sim-panel">
             <div class="pane-head">
               <h2><span data-icon="box"></span>시뮬레이션</h2>
+              <select id="camera-view" aria-label="시뮬레이션 시점">
+                <option value="overview">워크셀 전체</option>
+              </select>
               <button
                 class="iconbtn"
                 id="camera-reset"
-                title="카메라 시점 복원"
-                aria-label="카메라 시점 복원"
+                title="워크셀 전체 시점 복원"
+                aria-label="워크셀 전체 시점 복원"
                 data-icon="fit"
               ></button>
             </div>
             <div class="viewport" id="viewport">
-              <div class="view-label"><i></i>M80 WORKCELL</div>
+              <div class="view-label">
+                <i></i><span class="view-label-text">M80 WORKCELL</span>
+              </div>
               <div class="view-axis" aria-hidden="true">
                 <svg width="41" height="38" viewBox="0 0 41 38">
                   <path d="M19 25V6" stroke="#7fb0f0" />
@@ -216,7 +221,8 @@
     <script src="ports.js"></script>
     <script src="control.js?v=3"></script>
     <script src="policy.js?v=3"></script>
-    <script src="scene.js?v=3"></script>
+    <script src="camera-views.js"></script>
+    <script src="scene.js?v=4"></script>
     <script src="assets/vision-samples.js"></script>
     <script src="vision.js"></script>
     <script src="block-ui.js?v=3"></script>
