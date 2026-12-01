@@ -122,6 +122,7 @@
       html || '<p class="empty">검색 결과가 없습니다.</p>';
   }
   $('search').oninput = catalog;
+  const expandedBlocks = new WeakSet();
   function graph() {
     drawVariables();
     const ul = $('flow');
@@ -142,20 +143,70 @@
     );
     const previewPlan = draftPlan();
     const lastSpan = new Map(previewPlan.spans.map((sp) => [sp.id, sp]));
+    function card(b) {
+      const typ = types[b.kind];
+      const shell = document.createElement('div');
+      shell.className = 'block io-block';
+      const row = document.createElement('div');
+      row.className = 'io-header';
+      const select = document.createElement('button');
+      select.type = 'button';
+      select.draggable = true;
+      select.className = 'io-heading';
+      select.setAttribute('aria-pressed', String(b.id === selected));
+      select.innerHTML =
+        '<span class="type-icon">' +
+        ico(typ.icon) +
+        '</span><strong>' +
+        typ.name +
+        '</strong>';
+      const summary = document.createElement('small');
+      summary.className = 'io-brief';
+      summary.textContent = Policy.brief(b);
+      select.append(summary);
+      select.onclick = () => choose(b.id);
+
+      const sockets = BlockUI.sockets(
+        b,
+        lastSpan.get(b.id),
+        previewPlan.decisions[b.id],
+        formatValue,
+        previewPlan.issues.find((issue) => issue.id === b.id && issue.input),
+      );
+      sockets.id = 'ports-' + b.id;
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'io-toggle';
+      toggle.innerHTML = ico('down', 16);
+      toggle.setAttribute('aria-controls', sockets.id);
+      function display(open) {
+        sockets.hidden = !open;
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.title = typ.name + ' 입력·출력 ' + (open ? '접기' : '펼치기');
+        toggle.setAttribute('aria-label', toggle.title);
+      }
+      toggle.onclick = () => {
+        const open = sockets.hidden;
+        if (open) expandedBlocks.add(b);
+        else expandedBlocks.delete(b);
+        display(open);
+      };
+      display(expandedBlocks.has(b));
+      row.append(select, toggle);
+      shell.append(row, sockets);
+      return shell;
+    }
     function renderBlock(b, i, list, lane = null) {
       if (b.branches) {
         const group = document.createElement('li');
         group.dataset.id = b.id;
-        group.className = 'fork-group' + (selected === b.id ? ' selected' : '');
+        group.className =
+          'fork-group control' + (selected === b.id ? ' selected' : '');
         group.innerHTML =
-          '<button class="fork-title" draggable="true">' +
-          ico('nodes', 17) +
-          '병렬 분기</button><div class="fork-lanes"></div><div class="join-label">' +
+          '<div class="fork-lanes"></div><div class="join-label">' +
           ico('check', 13) +
           '두 분기 완료 후 합류</div>';
-        const forkButton = group.querySelector('.fork-title');
-        forkButton.after(BlockUI.sockets(b, null, null, formatValue, null));
-        forkButton.onclick = () => choose(b.id);
+        group.prepend(card(b));
         const holder = group.querySelector('.fork-lanes');
         for (const side of Policy.lanes) {
           const branch = b.branches[side],
@@ -198,35 +249,10 @@
       li.dataset.id = b.id;
       li.className =
         'step ' + typ.group + (b.id === selected ? ' selected' : '');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.draggable = true;
-      button.className = 'block io-block';
-      button.setAttribute('aria-pressed', String(b.id === selected));
-      const header = document.createElement('span');
-      header.className = 'io-heading';
-      header.innerHTML =
-        '<span class="type-icon">' +
-        ico(typ.icon) +
-        '</span><strong>' +
-        typ.name +
-        '</strong><span class="grip">' +
-        ico('grip', 14) +
-        '</span>';
-      const error = previewPlan.issues.find((i) => i.id === b.id && i.input);
-      const sockets = BlockUI.sockets(
-        b,
-        lastSpan.get(b.id),
-        previewPlan.decisions[b.id],
-        formatValue,
-        error,
-      );
-      button.append(header, sockets);
-      button.onclick = () => choose(b.id);
       const order = document.createElement('span');
       order.className = 'order';
       order.textContent = String(i + 1).padStart(2, '0');
-      li.append(order, button);
+      li.append(order, card(b));
       if (b.out && upstream.has(b.out)) li.classList.add('feeds-selected');
       if (
         focusBlock?.out &&

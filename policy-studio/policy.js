@@ -587,38 +587,48 @@ const Policy = (() => {
   }
   function brief(b) {
     const a = b.args;
+    const input = (k) =>
+      b.bindings?.[k] ? Ports.refLabel(b.bindings[k]) : label(k, a[k]);
     switch (b.kind) {
       case 'locate':
-        return label('part', a.part) + '  ·  ' + label('camera', a.camera);
+        return input('part') + ' · ' + input('camera');
       case 'move_to':
         return (
-          (a.target === 'input'
-            ? '연결 자세 · Z ' +
-              (a.offset_z >= 0 ? '+' : '') +
-              a.offset_z +
-              ' mm'
-            : label('target', a.target)) +
+          input('arm') +
           ' · ' +
-          label('speed', a.speed)
+          (b.bindings?.pose ? Ports.refLabel(b.bindings.pose) : input('target'))
         );
       case 'grasp':
-        return (
-          label('width', a.width) +
-          '  ·  ' +
-          label('force', a.force) +
-          '  ·  ' +
-          label('closing_speed', a.closing_speed)
-        );
+        return input('width') + ' · ' + input('force');
       case 'insert':
-        return (
-          label('depth', a.depth) + ' · 최대 ' + label('max_force', a.max_force)
-        );
+        return input('depth') + ' · 최대 ' + input('max_force');
       case 'home':
-        return label('arm', a.arm) + '  ·  ' + label('speed', a.speed);
       case 'release':
-        return label('arm', a.arm);
+      case 'read_state':
+        return input('arm');
       case 'wait':
-        return label('seconds', a.seconds);
+        return input('seconds');
+      case 'parallel':
+        return '오른팔 · 왼팔';
+      case 'condition':
+        return b.test.terms.length === 1
+          ? Control.termText(b.test.terms[0], Control.describe)
+          : '조건 ' +
+              b.test.terms.length +
+              '개 · ' +
+              (b.test.join === 'and' ? '모두 만족' : '하나 이상 만족');
+      case 'repeat':
+        return b.mode === 'count'
+          ? Control.describe(b.count) + '회'
+          : '조건을 만족할 때까지';
+      case 'calculate':
+        return b.calc.mode === 'pose'
+          ? b.calc.axis.toUpperCase() + '축 이동'
+          : Control.describe(b.calc.left) +
+              ' ' +
+              b.calc.op +
+              ' ' +
+              Control.describe(b.calc.right);
     }
   }
   return {

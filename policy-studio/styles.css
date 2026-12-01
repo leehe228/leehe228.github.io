@@ -1455,7 +1455,6 @@ textarea {
 }
 
 #split,
-.fork-title,
 .lane-head,
 .lane-add,
 .join-label,
@@ -1497,16 +1496,6 @@ textarea {
 .fork-group.selected {
   border-color: #268158;
   box-shadow: 0 0 0 2px #23805213;
-}
-.fork-title {
-  justify-content: center;
-  gap: 7px;
-  color: #1d6346;
-  font-size: 14px;
-  font-weight: 700;
-  margin: 0 auto;
-  padding: 3px 9px;
-  cursor: grab;
 }
 .fork-lanes {
   position: relative;
@@ -1916,8 +1905,48 @@ textarea {
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border-bottom: 1px solid #e4eae7;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  cursor: grab;
 }
+.io-header {
+  display: flex;
+  align-items: stretch;
+}
+.io-brief {
+  color: #597065;
+  font-weight: 400;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.io-heading strong {
+  flex: none;
+}
+.io-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  color: #486358;
+}
+.io-toggle:hover,
+.io-toggle[aria-expanded='true'] {
+  background: #edf5f0;
+  color: #126347;
+}
+.io-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.io-header button:focus-visible {
+  outline-offset: -3px;
+}
+.io-block > .sockets {
+  border-top: 1px solid #e0e9e3;
+}
+
 .io-heading .type-icon {
   width: 27px;
   height: 27px;
@@ -2152,9 +2181,14 @@ textarea {
     margin-left: 6px;
   }
 }
-.fork-group > .sockets {
-  margin-top: 8px;
-  border: 1px solid #d8e5dc;
-  border-radius: 6px;
-  overflow: hidden;
+@container (max-width: 240px) {
+  .io-brief {
+    display: none;
+  }
+  .io-toggle {
+    width: 30px;
+  }
+  .io-heading strong {
+    flex: 0 1 auto;
+  }
 }
