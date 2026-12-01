@@ -2192,3 +2192,10 @@ textarea {
     flex: 0 1 auto;
   }
 }
+
+#fault-info {
+  margin: 0 14px 10px;
+  color: #815525;
+  font-size: 12px;
+  line-height: 1.45;
+}

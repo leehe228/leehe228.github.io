@@ -10,8 +10,18 @@ const BlockUI = (() => {
     b.kind === 'read_state' && k === 'tcp_pose'
       ? 'TCP 현재 자세'
       : Ports.ports[k].name;
-  const sectionName = { yes: '참일 때', no: '거짓일 때', body: '반복 본문' };
+  const sectionName = {
+    yes: '참일 때',
+    no: '거짓일 때',
+    body: '반복 본문',
+    attempt: '감시할 작업',
+    handlers: '오류 처리',
+    recover: '복구 작업',
+  };
   function inputs(b) {
+    if (b.kind === 'try') return [['실행', '감시할 작업을 순서대로 실행']];
+    if (b.kind === 'except')
+      return [['대상', '앞선 catch가 처리하지 않은 오류']];
     if (b.branches) return [['실행 분기', '오른팔 · 왼팔']];
     if (b.test && (b.kind === 'condition' || b.mode === 'until')) {
       return b.test.terms.map((t, i) => [
@@ -83,12 +93,16 @@ const BlockUI = (() => {
     const rows = Ports.outputsFor(b).map((k) => {
       const type = Ports.ports[k].type;
       const value = error
-        ? '입력 확인'
+        ? error.runtime
+          ? '오류 · ' + error.type
+          : '입력 확인'
         : span
           ? formatValue(type, span.output[k])
           : '미실행';
       return [outName(b, k), value, Ports.types[type].label];
     });
+    if (b.kind === 'try' || Control.isHandler(b.kind))
+      rows.push(['처리 경로', decision?.route ?? '미실행']);
     if (b.branches) rows.push(['합류', '두 팔의 작업 완료']);
     if (b.calc?.store) rows.push(['저장 변수', b.calc.store]);
     if (b.kind === 'condition')

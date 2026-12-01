@@ -14,11 +14,22 @@ const Control = (() => {
     store: '',
   });
   function initial(kind) {
+    if (kind === 'try') return { sections: { attempt: [], handlers: [] } };
+    if (isHandler(kind)) return { sections: { recover: [] } };
     if (kind === 'condition')
       return { sections: { yes: [], no: [] }, test: test() };
     if (kind === 'repeat')
       return { sections: { body: [] }, mode: 'count', count: 3, test: test() };
     return kind === 'calculate' ? { calc: calc() } : {};
+  }
+  function isHandler(kind) {
+    return kind === 'catch' || kind === 'except';
+  }
+  class ExecutionError extends Error {
+    constructor(type, message) {
+      super(message);
+      this.name = type;
+    }
   }
   function operands(b) {
     if (b.calc) return [b.calc.left, b.calc.right];
@@ -269,9 +280,15 @@ const Control = (() => {
       b = read(c.right, s);
     if (c.mode === 'pose') {
       const sum = a[c.axis] + b;
-      if (!Number.isFinite(sum)) throw Error('좌표를 계산할 수 없습니다.');
+      if (!Number.isFinite(sum))
+        throw new ExecutionError('ValueError', '좌표를 계산할 수 없습니다.');
       return { ...a, [c.axis]: sum };
     }
+    if (c.op === '/' && b === 0)
+      throw new ExecutionError(
+        'ZeroDivisionError',
+        '0 나눗셈은 계산할 수 없습니다.',
+      );
     const n = {
       '+': () => a + b,
       '-': () => a - b,
@@ -279,7 +296,8 @@ const Control = (() => {
       '/': () => a / b,
     }[c.op]();
     if (!Number.isFinite(n))
-      throw Error(
+      throw new ExecutionError(
+        'ValueError',
         '연산 결과를 계산할 수 없습니다. 입력값과 0 나눗셈을 확인하세요.',
       );
     return n;
@@ -326,6 +344,8 @@ const Control = (() => {
     };
   }
   return {
+    ExecutionError,
+    isHandler,
     operators,
     arithmetic,
     axes,

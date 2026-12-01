@@ -8,7 +8,7 @@
   const exampleName = new URLSearchParams(location.search).get('example');
   const key =
     'lorvan-m80-policy-studio-1' +
-    (['parallel', 'ports', 'control'].includes(exampleName)
+    (['parallel', 'ports', 'control', 'error'].includes(exampleName)
       ? '-' + exampleName
       : '');
   let { blocks, variables } = Policy.example(exampleName),
@@ -23,7 +23,8 @@
       variables = edit.variables;
     }
   } catch {}
-  let selected = blocks[1]?.id ?? blocks[0]?.id,
+  let selected =
+      (exampleName === 'error' ? blocks[0] : blocks[1])?.id ?? blocks[0]?.id,
     editCode = Policy.code(blocks, variables);
   let compiled = stored
     ? Policy.code(stored.blocks, stored.variables)
@@ -123,6 +124,12 @@
   }
   $('search').oninput = catalog;
   const expandedBlocks = new WeakSet();
+  function blockIssue(previewPlan, id) {
+    return (
+      previewPlan.issues.find((i) => i.id === id) ??
+      previewPlan.recoveries.findLast((e) => e.id === id)
+    );
+  }
   function graph() {
     drawVariables();
     const ul = $('flow');
@@ -171,7 +178,7 @@
         lastSpan.get(b.id),
         previewPlan.decisions[b.id],
         formatValue,
-        previewPlan.issues.find((issue) => issue.id === b.id && issue.input),
+        blockIssue(previewPlan, b.id),
       );
       sockets.id = 'ports-' + b.id;
       const toggle = document.createElement('button');
@@ -282,7 +289,8 @@
           nodes.forEach((node, i) => renderBlock(node, i, body, lane));
           const add = document.createElement('button');
           add.className = 'lane-add';
-          add.textContent = '+ 블록 추가';
+          add.textContent =
+            key === 'handlers' ? '+ 처리 블록 추가' : '+ 블록 추가';
           add.setAttribute('aria-label', label.textContent + '에 블록 추가');
           add.onclick = () => picker(nodes, lane);
           col.append(label, body, add);
@@ -313,15 +321,60 @@
     status();
     save();
   }
+  function handlerSlot(list) {
+    return entries().some((e) => e.block.sections?.handlers === list);
+  }
+  function handlerIndex(list, index, kind) {
+    if (kind === 'except') return list.length;
+    const fallback = list.findIndex((b) => b.kind === 'except');
+    return fallback < 0 ? index : Math.min(index, fallback);
+  }
   function add(kind, destination = null, at = null, side = null) {
     const current = lookup(selected);
-    const list = destination ?? current?.list ?? blocks;
+    let list = destination ?? current?.list ?? blocks;
+    let index = at ?? (current ? current.index + 1 : list.length);
     const lane = destination ? side : current?.lane;
+    const handler = Control.isHandler(kind);
+    let guard = null;
+    if (handler && !destination) {
+      for (
+        let entry = current;
+        entry;
+        entry = entry.parent && lookup(entry.parent.id)
+      ) {
+        if (entry.block.kind === 'try') {
+          guard = entry.block;
+          break;
+        }
+      }
+      if (guard) {
+        list = guard.sections.handlers;
+        index = list.length;
+      }
+    }
+    if (
+      !handler &&
+      !destination &&
+      (current?.block.kind === 'try' || Control.isHandler(current?.block.kind))
+    ) {
+      list = current.block.sections.attempt ?? current.block.sections.recover;
+      index = list.length;
+    }
+    const slot = handlerSlot(list);
+    if (slot && !handler) {
+      msg('오류 처리 영역에는 catch 또는 except를 추가하세요.');
+      return;
+    }
+    if (kind === 'except' && slot && list.some((b) => b.kind === 'except')) {
+      msg('이 try에는 이미 기본 except가 있습니다.');
+      return;
+    }
     if (kind === 'parallel' && lane) {
       msg('병렬 분기는 주 실행 순서에 추가하세요.');
       return;
     }
-    if (entries().length >= 80) {
+    const wrap = handler && !slot;
+    if (entries().length + (wrap ? 2 : 1) > 80) {
       msg('최대 80개 블록까지 추가할 수 있습니다.');
       return;
     }
@@ -330,7 +383,11 @@
     if (kind === 'locate' && lane)
       args.part = lane === 'left' ? 'large_ring' : 'small_ring';
     const b = Policy.block(kind, args);
-    list.splice(at ?? (current ? current.index + 1 : list.length), 0, b);
+    if (wrap) {
+      guard = Policy.block('try');
+      guard.sections.handlers.push(b);
+      list.splice(index, 0, guard);
+    } else list.splice(handler ? handlerIndex(list, index, kind) : index, 0, b);
     selected = b.id;
     afterEdit();
     showPane('workspace');
@@ -410,6 +467,18 @@
       }
       if (
         src &&
+        (Control.isHandler(src.block.kind) !== handlerSlot(list) ||
+          (src.block.kind === 'except' &&
+            list.some((b) => b.kind === 'except' && b !== src.block)))
+      ) {
+        msg(
+          'catch와 except는 try의 오류 처리 영역에 배치하세요. 기본 except는 하나만 사용할 수 있습니다.',
+        );
+        drag = null;
+        return;
+      }
+      if (
+        src &&
         side &&
         Policy.entries([src.block]).some((e) => e.block.branches)
       ) {
@@ -417,7 +486,13 @@
       } else if (src) {
         if (src.list === list && src.index < dest) dest--;
         src.list.splice(src.index, 1);
-        list.splice(dest, 0, src.block);
+        list.splice(
+          Control.isHandler(src.block.kind)
+            ? handlerIndex(list, dest, src.block.kind)
+            : dest,
+          0,
+          src.block,
+        );
         if (side)
           for (const { block } of Policy.entries([src.block]))
             if (block.args.arm) block.args.arm = side;
@@ -491,18 +566,29 @@
       '</strong><span class="api">' +
       (b.branches
         ? 'ThreadPoolExecutor'
-        : b.kind === 'condition'
-          ? 'if / else'
-          : b.kind === 'repeat'
-            ? b.mode === 'until'
-              ? 'while'
-              : 'for'
-            : b.calc
-              ? 'expression'
-              : 'robot.' + b.kind + '()') +
+        : b.kind === 'try'
+          ? 'try'
+          : b.kind === 'except'
+            ? 'except Exception'
+            : b.kind === 'catch'
+              ? 'except ' + b.args.error_type
+              : b.kind === 'condition'
+                ? 'if / else'
+                : b.kind === 'repeat'
+                  ? b.mode === 'until'
+                    ? 'while'
+                    : 'for'
+                  : b.calc
+                    ? 'expression'
+                    : 'robot.' + b.kind + '()') +
       '</span></div><div class="edit-tools">' +
-      editBtn('up', '위로 이동', idx === 0) +
-      editBtn('down', '아래로 이동', idx === list.length - 1) +
+      editBtn('up', '위로 이동', idx === 0 || b.kind === 'except') +
+      editBtn(
+        'down',
+        '아래로 이동',
+        idx === list.length - 1 ||
+          (b.kind === 'catch' && list[idx + 1]?.kind === 'except'),
+      ) +
       '<button type="button" class="delete-block" data-edit="trash"></button>' +
       '</div></div><div class="fields"></div>';
     const grid = body.querySelector('.fields');
@@ -518,9 +604,7 @@
       Object.fromEntries(
         Policy.axes.map((k) => [k, pose?.[k] ?? Ports.defaults('pose6d')[k]]),
       );
-    const badInput = draftPlan().issues.find(
-      (issue) => issue.input && issue.id === b.id,
-    );
+    const badInput = blockIssue(draftPlan(), b.id);
     if (badInput) {
       const error = document.createElement('p');
       error.className = 'port-error';
@@ -798,7 +882,18 @@
         '두 팔이 동시에 시작합니다. 순차로 풀면 오른팔 작업 다음에 왼팔 작업을 배치합니다.';
       body.append(stats, note, ungroup);
     }
-    if (b.sections || b.calc)
+    if (b.kind === 'try' || Control.isHandler(b.kind)) {
+      const note = document.createElement('p');
+      note.className = 'config-note';
+      note.textContent = {
+        try: '오류가 발생하면 남은 작업을 건너뛰고 일치하는 처리 블록으로 이동합니다.',
+        catch: '지정한 오류가 발생하면 복구 작업을 실행합니다.',
+        except:
+          '앞선 catch에 해당하지 않는 오류가 발생하면 복구 작업을 실행합니다.',
+      }[b.kind];
+      body.append(note);
+    }
+    if (b.test || b.calc)
       BlockUI.controls(grid, b, blocks, variables, afterEdit);
     if (Ports.outputsFor(b).length) {
       const panel = document.createElement('section');
@@ -815,7 +910,9 @@
         name.textContent = BlockUI.outName(b, port);
         type.textContent = Ports.types[meta.type].label;
         value.textContent = badInput
-          ? '입력 연결 확인'
+          ? badInput.runtime
+            ? '오류 · ' + badInput.type
+            : '입력 연결 확인'
           : !span
             ? '미실행'
             : formatValue(meta.type, span?.output[port]);
@@ -1057,11 +1154,17 @@
   $('add-variable').onclick = () => variableEditor();
 
   function picker(list = blocks, lane = null) {
+    const handlers = handlerSlot(list);
     modal(
       lane ? Policy.label('arm', lane) + ' 분기에 추가할 블록' : '추가할 블록',
       '<div class="picker">' +
         Object.keys(types)
-          .filter((k) => !lane || k !== 'parallel')
+          .filter(
+            (k) =>
+              (!lane || k !== 'parallel') &&
+              Control.isHandler(k) === handlers &&
+              !(k === 'except' && list.some((b) => b.kind === 'except')),
+          )
           .map((k) => entry(k, false))
           .join('') +
         '</div>',
@@ -1179,7 +1282,7 @@
   $('import').onclick = () => {
     modal(
       '모델 코드 불러오기',
-      '<p>모델이 작성한 Python 코드를 붙여넣거나 예제를 선택하세요. 지원하는 robot API 호출을 위에서부터 블록으로 변환합니다.</p><div class="example-choices"><button data-ex="small">소형 링 예제</button><button data-ex="large">대형 링 예제</button><button data-ex="duo">양팔 순차 조립</button><button data-ex="parallel">양팔 병렬 조립</button><button data-ex="control">상태 읽기·제어 흐름</button></div><textarea id="source" spellcheck="false" aria-label="모델이 작성한 Python 코드"></textarea><div class="error" id="parse-error" role="alert"></div><div class="modal-actions"><button class="btn primary" id="convert">' +
+      '<p>모델이 작성한 Python 코드를 붙여넣거나 예제를 선택하세요. 지원하는 robot API 호출을 위에서부터 블록으로 변환합니다.</p><div class="example-choices"><button data-ex="small">소형 링 예제</button><button data-ex="large">대형 링 예제</button><button data-ex="duo">양팔 순차 조립</button><button data-ex="parallel">양팔 병렬 조립</button><button data-ex="control">상태 읽기·제어 흐름</button><button data-ex="error">오류 처리 · 0 나눗셈</button></div><textarea id="source" spellcheck="false" aria-label="모델이 작성한 Python 코드"></textarea><div class="error" id="parse-error" role="alert"></div><div class="modal-actions"><button class="btn primary" id="convert">' +
         ico('nodes', 15) +
         '블록으로 변환</button></div>',
     );
@@ -1227,8 +1330,22 @@
     const active = Workcell.frame(plan, pos);
     const changed = dirty(),
       empty = !plan.spans.length;
+    const blocking = plan.issues.find((i) => !i.runtime);
     const unavailable =
-      changed || empty || !webgl || plan.checking || plan.issues.length > 0;
+      changed || empty || !webgl || plan.checking || !!blocking;
+    const trace = $('fault-info');
+    const recovery = plan.recoveries.findLast(
+      (e) => pos === 0 || e.time <= pos,
+    );
+    trace.hidden = changed || !recovery;
+    if (!trace.hidden)
+      trace.textContent =
+        (pos === 0 ? '미리보기 · ' : '') +
+        recovery.type +
+        ' → ' +
+        recovery.kind +
+        ' · ' +
+        recovery.label;
     $('play').disabled = unavailable;
     $('seek').disabled = unavailable;
     $('reset').disabled = changed || empty;
@@ -1244,28 +1361,30 @@
     $('seek').value = plan.total ? Math.round((pos / plan.total) * 1000) : 0;
     $('sim-state').textContent = changed
       ? '컴파일 대기'
-      : plan.issues.length
-        ? plan.issues[0].label
-        : empty
-          ? Object.keys(plan.decisions).length
-            ? '실행할 동작 없음'
-            : '블록 없음'
-          : !webgl
-            ? '3D 재생 미지원'
-            : plan.checking
-              ? '입력 이미지 확인 중…'
-              : pos === 0
-                ? '재생 준비'
-                : pos >= plan.total
-                  ? '재생 완료'
-                  : active
-                      .map(
-                        (b) =>
-                          (b.lane ? Policy.label('arm', b.lane) + ' ' : '') +
-                          types[b.kind].name +
-                          (b.detail ? ' · ' + b.detail : ''),
-                      )
-                      .join(' / ') + (playing ? ' 실행 중' : ' · 일시 정지');
+      : blocking
+        ? blocking.label
+        : plan.fault && (empty || pos >= plan.total)
+          ? '실행 중단 · ' + plan.fault.label
+          : empty
+            ? Object.keys(plan.decisions).length
+              ? '실행할 동작 없음'
+              : '블록 없음'
+            : !webgl
+              ? '3D 재생 미지원'
+              : plan.checking
+                ? '입력 이미지 확인 중…'
+                : pos === 0
+                  ? '재생 준비'
+                  : pos >= plan.total
+                    ? '재생 완료'
+                    : active
+                        .map(
+                          (b) =>
+                            (b.lane ? Policy.label('arm', b.lane) + ' ' : '') +
+                            types[b.kind].name +
+                            (b.detail ? ' · ' + b.detail : ''),
+                        )
+                        .join(' / ') + (playing ? ' 실행 중' : ' · 일시 정지');
     if (
       pos > 0 &&
       pos < plan.total &&
@@ -1318,49 +1437,60 @@
     Workcell.resetView();
     Workcell.draw();
   };
-  async function verifyInputs(program, currentPlan) {
-    const executed = new Set(
-      currentPlan.spans.filter((s) => s.kind === 'locate').map((s) => s.id),
-    );
+  async function verifyInputs(program, currentPlan, values = variables) {
     const sensors = Policy.entries(program)
-      .filter((e) => executed.has(e.block.id))
-      .map((e) => ({
-        id: e.block.id,
-        args: { ...e.block.args },
-        step: e.lane
-          ? program.indexOf(e.parent) +
-            1 +
-            ' · ' +
-            Policy.label('arm', e.lane) +
-            ' ' +
-            (e.index + 1)
-          : e.index + 1,
-      }));
-    currentPlan.checking = sensors.length > 0;
-    const results = await Promise.all(
-      sensors.map(async (b) => ({ b, result: await Vision.evaluate(b.args) })),
-    );
-    for (const { b, result } of results) {
-      if (!result.matched)
-        currentPlan.issues.push({
-          id: b.id,
-          label:
-            '블록 ' +
-            b.step +
-            ' · ' +
-            (result.message ?? '입력 이미지에서 샘플을 찾지 못했습니다.'),
-        });
+      .map((e) => e.block)
+      .filter((b) => b.kind === 'locate');
+    if (!sensors.length) return;
+    // An image failure can enter a handler which performs another recognition.
+    const snapshot = structuredClone(program),
+      inputs = structuredClone(values);
+    const candidates = structuredClone(sensors),
+      checked = new Set(),
+      failures = {};
+    let analyzed = currentPlan;
+    currentPlan.checking = true;
+    while (plan === currentPlan) {
+      const executed = new Set(
+        analyzed.spans.filter((sp) => sp.kind === 'locate').map((sp) => sp.id),
+      );
+      const pending = candidates.filter(
+        (b) => executed.has(b.id) && !checked.has(b.id),
+      );
+      if (!pending.length) break;
+      const results = await Promise.all(
+        pending.map((b) => Vision.evaluate(b.args)),
+      );
+      if (plan !== currentPlan) return;
+      let failed = false;
+      results.forEach((r, i) => {
+        const id = pending[i].id;
+        checked.add(id);
+        if (!r.matched) {
+          failures[id] = r.message ?? '입력 이미지에서 샘플을 찾지 못했습니다.';
+          failed = true;
+        }
+      });
+      if (!failed) break;
+      analyzed = Workcell.plan(snapshot, inputs, failures);
     }
+    if (plan !== currentPlan) return;
     currentPlan.checking = false;
-    if (currentPlan === plan) {
-      status();
-      drawPlayer();
+    if (analyzed !== currentPlan) {
+      plan = analyzed;
+      if (!dirty()) {
+        preview = plan;
+        graph();
+        settings();
+      }
     }
+    status();
+    drawPlayer();
   }
   $('compile').onclick = () => {
     pause();
     const nextPlan = Workcell.plan(blocks, variables);
-    const issue = nextPlan.issues.find((x) => x.input);
+    const issue = nextPlan.issues.find((x) => x.input && !x.runtime);
     if (issue) {
       msg(issue.label);
       $('compile-status').textContent = issue.label;
@@ -1377,7 +1507,11 @@
     save();
     msg('Python 코드 생성 · ' + entries().length + '개 블록');
   };
-  verifyInputs(compiledBlocks, plan);
+  verifyInputs(
+    compiledBlocks,
+    plan,
+    compiled === editCode ? variables : stored.variables,
+  );
   catalog();
   graph();
   settings();

@@ -164,11 +164,10 @@ const Workcell = (() => {
       values: {},
     };
   }
-  function linear(blocks, initial, start, lane, stepLabel) {
+  function linear(blocks, initial, start, lane) {
     const s = clone(initial);
     let time = start;
-    const spans = [],
-      issues = [];
+    const spans = [];
     for (const b of blocks) {
       const a = { ...b.args };
       let linkedPose = null;
@@ -186,15 +185,10 @@ const Workcell = (() => {
             linkedPose = value;
         } else if (Policy.check(slot, value)) a[slot] = value;
         else
-          issues.push({
-            id: b.id,
-            input: true,
-            label:
-              stepLabel(spans.length) +
-              ' · ' +
-              Policy.fields[slot].label +
-              ' 입력값의 허용 범위를 확인하세요.',
-          });
+          throw new Control.ExecutionError(
+            'ValueError',
+            Policy.fields[slot].label + ' 입력값의 허용 범위를 확인하세요.',
+          );
       }
       const arm = a.arm || lane || 'right',
         from = clone(s);
@@ -251,12 +245,10 @@ const Workcell = (() => {
             0.005 ||
           Math.hypot(...angularDelta(reached, goal)) > 2 * rad
         )
-          issues.push({
-            id: b.id,
-            label:
-              stepLabel(spans.length) +
-              ' · 모델에서 목표 자세에 도달하지 못했습니다.',
-          });
+          throw new Control.ExecutionError(
+            'RuntimeError',
+            '모델에서 목표 자세에 도달하지 못했습니다.',
+          );
         const distance = (p, q) =>
           Math.hypot(...p.slice(0, 3).map((v, i) => v - q[i]));
         const intermediate = via ? fk(arm, via) : start,
@@ -373,9 +365,9 @@ const Workcell = (() => {
       });
       time += dt;
     }
-    return { spans, end: time, issues, final: s };
+    return { spans, end: time, final: s };
   }
-  function plan(blocks, variables = []) {
+  function plan(blocks, variables = [], visionFailures = {}) {
     const initial = startState();
     initial.locals = Object.fromEntries(
       variables.map((v) => [v.name, clone(v.value)]),
@@ -383,12 +375,13 @@ const Workcell = (() => {
     const spans = [],
       stages = [],
       decisions = {},
+      recoveries = [],
       issues = Ports.issues(blocks, variables).map((i) => ({
         ...i,
         input: true,
       }));
     let visits = 0,
-      stopped = false;
+      fault = null;
     function tick() {
       if (++visits > 512)
         throw Error(
@@ -397,10 +390,49 @@ const Workcell = (() => {
     }
     function run(list, state, time, lane, output) {
       for (const b of list) {
-        if (stopped) break;
+        if (fault) break;
         try {
           tick();
-          if (b.sections) {
+          if (b.kind === 'try') {
+            const outcome = (decisions[b.id] ??= {});
+            ({ final: state, end: time } = run(
+              b.sections.attempt,
+              state,
+              time,
+              lane,
+              output,
+            ));
+            if (!fault) {
+              outcome.route = '정상 완료';
+              continue;
+            }
+            const raised = fault;
+            const handler =
+              raised.runtime &&
+              b.sections.handlers.find(
+                (h) => h.kind === 'except' || h.args.error_type === raised.type,
+              );
+            outcome.route =
+              raised.type + ' → ' + (handler?.kind ?? '상위로 전달');
+            if (handler) {
+              decisions[handler.id] = { route: raised.type + ' 처리' };
+              recoveries.push({
+                ...raised,
+                guard: b.id,
+                handler: handler.id,
+                kind: handler.kind,
+                time,
+              });
+              fault = null;
+              ({ final: state, end: time } = run(
+                handler.sections.recover,
+                state,
+                time,
+                lane,
+                output,
+              ));
+            }
+          } else if (b.sections) {
             const decision = (decisions[b.id] ??= { count: 0, yes: 0, no: 0 });
             if (b.kind === 'condition') {
               const side = Control.condition(b.test, state) ? 'yes' : 'no';
@@ -416,10 +448,13 @@ const Workcell = (() => {
               const count =
                 b.mode === 'count' ? Control.read(b.count, state) : 0;
               if (b.mode === 'count' && (!Number.isInteger(count) || count < 0))
-                throw Error('반복 횟수에는 0 이상의 정수가 필요합니다.');
+                throw new Control.ExecutionError(
+                  'ValueError',
+                  '반복 횟수에는 0 이상의 정수가 필요합니다.',
+                );
               for (
                 let i = 0;
-                !stopped &&
+                !fault &&
                 (b.mode === 'count'
                   ? i < count
                   : !Control.condition(b.test, state));
@@ -447,6 +482,7 @@ const Workcell = (() => {
               owners: {},
             };
             const joined = clone(state);
+            let laneFault = null;
             for (const side of Policy.lanes) {
               const trackSpans = [];
               const track = run(
@@ -456,6 +492,10 @@ const Workcell = (() => {
                 side,
                 trackSpans,
               );
+              if (fault) {
+                if (!laneFault || !fault.runtime) laneFault = fault;
+                fault = null;
+              }
               stage.tracks[side] = { ...track, spans: trackSpans };
               stage.end = Math.max(stage.end, track.end);
               for (const key of [
@@ -477,57 +517,65 @@ const Workcell = (() => {
                 ].filter(Boolean),
               );
               for (const part of claimed) {
-                if (stage.owners[part])
-                  issues.push({
+                if (stage.owners[part] && !laneFault)
+                  laneFault = {
                     id: b.id,
+                    input: true,
+                    runtime: true,
+                    type: 'RuntimeError',
                     label:
                       '두 분기가 같은 ' +
                       Policy.label('part', part) +
                       '을 파지합니다.',
-                  });
+                  };
                 stage.owners[part] = side;
                 joined.parts[part] = track.final.parts[part];
               }
             }
+            fault = laneFault;
             stage.to = joined;
             if (stage.end > time) output.push(stage);
             state = joined;
             time = stage.end;
           } else {
-            const result = linear(
-              [b],
-              state,
-              time,
-              lane,
-              () => Policy.types[b.kind].name,
-            );
+            if (b.kind === 'locate' && visionFailures[b.id])
+              throw new Control.ExecutionError(
+                'LookupError',
+                visionFailures[b.id],
+              );
+            const result = linear([b], state, time, lane);
             const sp = result.spans[0];
             sp.outputName = b.out;
             sp.store = b.calc?.store;
             spans.push(sp);
             output.push(sp);
-            issues.push(...result.issues);
+
             state = result.final;
             time = result.end;
           }
         } catch (error) {
-          issues.push({
+          const runtime = error instanceof Control.ExecutionError;
+          fault = {
             id: b.id,
             input: true,
+            runtime,
+            type: runtime ? error.name : null,
             label: Policy.types[b.kind].name + ' · ' + error.message,
-          });
-          stopped = true;
+          };
         }
       }
       return { end: time, final: state };
     }
     const result = run(blocks, initial, 0, null, stages);
+    if (fault) issues.push(fault);
     return {
       spans,
       stages,
       total: result.end,
       issues,
       decisions,
+      recoveries,
+      fault,
       final: result.final,
     };
   }

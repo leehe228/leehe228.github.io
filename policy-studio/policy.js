@@ -10,6 +10,12 @@ const Policy = (() => {
   });
   const axes = ['x', 'y', 'z', 'rx', 'ry', 'rz'];
   const fields = {
+    error_type: select('처리할 오류', {
+      ZeroDivisionError: '0으로 나눔 (ZeroDivisionError)',
+      ValueError: '잘못된 값 (ValueError)',
+      LookupError: '부품 인식 실패 (LookupError)',
+      RuntimeError: '로봇 동작 실패 (RuntimeError)',
+    }),
     report: select('읽을 상태', {
       both: 'TCP 자세 + 관절각',
       pose: 'TCP 6D 자세',
@@ -105,6 +111,24 @@ const Policy = (() => {
       icon: 'nodes',
       defaults: {},
     },
+    try: {
+      name: 'try · 오류 감시',
+      group: 'control',
+      icon: 'scan',
+      defaults: {},
+    },
+    catch: {
+      name: 'catch · 지정 오류 처리',
+      group: 'control',
+      icon: 'nodes',
+      defaults: { error_type: 'ZeroDivisionError' },
+    },
+    except: {
+      name: 'except · 기타 오류 처리',
+      group: 'control',
+      icon: 'nodes',
+      defaults: {},
+    },
     condition: {
       name: '조건문',
       group: 'control',
@@ -193,6 +217,25 @@ const Policy = (() => {
       : [...group.branches.right, ...group.branches.left];
   }
   function example(name = 'small') {
+    if (name === 'error') {
+      const guard = block('try'),
+        handler = block('catch'),
+        fallback = block('except');
+      const divide = block('calculate');
+      Object.assign(divide.calc, {
+        left: 30,
+        op: '/',
+        right: { kind: 'var', name: '부품 수' },
+      });
+      guard.sections.attempt.push(block('move_to'), divide, block('grasp'));
+      handler.sections.recover.push(block('home'));
+      fallback.sections.recover.push(block('wait'));
+      guard.sections.handlers.push(handler, fallback);
+      return {
+        blocks: [guard, block('read_state', { report: 'pose' })],
+        variables: [{ name: '부품 수', type: 'number', value: 0 }],
+      };
+    }
     if (name === 'control') return Control.example(block);
     const blocks = ['parallel', 'duo'].includes(name)
       ? duo(name === 'parallel')
@@ -316,6 +359,21 @@ const Policy = (() => {
           for (const side of lanes)
             line('    ' + side + '_job = pool.submit(' + side + '_' + id + ')');
           for (const side of lanes) line('    ' + side + '_job.result()');
+        } else if (b.kind === 'try') {
+          line('try:');
+          emit(b.sections.attempt, indent + '    ', lane);
+          for (const h of b.sections.handlers) {
+            line(
+              'except ' +
+                (h.kind === 'catch' ? h.args.error_type : 'Exception') +
+                ':',
+            );
+            emit(h.sections.recover, indent + '    ', lane);
+          }
+          if (!b.sections.handlers.length) {
+            line('except Exception:');
+            line('    raise');
+          }
         } else if (b.kind === 'condition') {
           line('if ' + Control.testCode(b.test) + ':');
           emit(b.sections.yes, indent + '    ', lane);
@@ -351,7 +409,15 @@ const Policy = (() => {
     if (
       !m ||
       !Object.hasOwn(types, m[1]) ||
-      ['parallel', 'condition', 'repeat', 'calculate'].includes(m[1])
+      [
+        'parallel',
+        'condition',
+        'repeat',
+        'calculate',
+        'try',
+        'catch',
+        'except',
+      ].includes(m[1])
     )
       fail('지원하는 robot API 호출을 입력해 주세요.');
     const args = {},
@@ -543,6 +609,46 @@ const Policy = (() => {
           list.push(g);
           continue;
         }
+        if (text === 'try:') {
+          const guard = block('try');
+          pos++;
+          guard.sections.attempt = nested(indent, lane);
+          let hasClause = false,
+            fallback = false;
+          while (row()?.indent === indent && /^except\b/.test(row().text)) {
+            const match = /^except(?: (\w+))?:$/.exec(row().text);
+            const name = match?.[1] ?? 'Exception';
+            if (
+              !match ||
+              fallback ||
+              (name !== 'Exception' && !check('error_type', name))
+            )
+              fail(
+                '지원하는 오류 유형을 선택하고 기본 except는 마지막에 두세요.',
+              );
+            hasClause = true;
+            fallback = name === 'Exception';
+            pos++;
+            if (
+              fallback &&
+              row()?.indent > indent &&
+              row().text === 'raise' &&
+              !guard.sections.handlers.length
+            ) {
+              pos++;
+              break;
+            }
+            reserve();
+            const h = fallback
+              ? block('except')
+              : block('catch', { error_type: name });
+            h.sections.recover = nested(indent, lane);
+            guard.sections.handlers.push(h);
+          }
+          if (!hasClause) fail('try에 except 절이 필요합니다.');
+          list.push(guard);
+          continue;
+        }
         const cond = /^if (.+):$/.exec(text),
           count = /^for (?:_|[a-zA-Z]\w*) in range\((.+)\):$/.exec(text),
           until = /^while not \((.+)\):$/.exec(text);
@@ -590,6 +696,12 @@ const Policy = (() => {
     const input = (k) =>
       b.bindings?.[k] ? Ports.refLabel(b.bindings[k]) : label(k, a[k]);
     switch (b.kind) {
+      case 'try':
+        return '오류 시 본문 중단';
+      case 'catch':
+        return b.args.error_type;
+      case 'except':
+        return '남은 오류';
       case 'locate':
         return input('part') + ' · ' + input('camera');
       case 'move_to':
