@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b7258" />
+    <title>Policy Studio · Lorvan AI</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a7357'/%3E%3Cpath d='M8 7h5v14h11v5H8z' fill='white'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <div class="brand">
+        <img src="assets/lorvan.png" alt="Lorvan AI" /><span></span
+        ><strong>Policy Studio</strong>
+      </div>
+      <div class="mast-tools">
+        <span class="save-state" id="save-state"
+          ><i class="dot"></i>로컬 워크스페이스</span
+        ><button
+          class="iconbtn"
+          id="help"
+          aria-label="사용 안내"
+          title="사용 안내"
+          data-icon="help"
+        ></button>
+      </div>
+    </header>
+    <main>
+      <section class="project">
+        <div class="project-title">
+          <div class="project-mark" data-icon="nodes"></div>
+          <div>
+            <div class="eyebrow">CODE AS POLICIES</div>
+            <h1>M80 양팔 조립</h1>
+          </div>
+        </div>
+        <div class="project-actions">
+          <button class="btn" id="import" data-icon="code">
+            모델 코드 불러오기</button
+          ><button class="btn primary" id="compile" data-icon="bolt">
+            컴파일
+          </button>
+        </div>
+      </section>
+      <nav class="mobile-nav" aria-label="작업 영역">
+        <button data-pane="library">라이브러리</button
+        ><button data-pane="workspace" class="active">편집기</button
+        ><button data-pane="inspector">시뮬레이션 · 설정</button>
+      </nav>
+      <div class="desk" id="desk" data-pane="workspace">
+        <aside class="library pane" aria-label="블록 라이브러리">
+          <div class="pane-head">
+            <h2><span data-icon="layers"></span>블록 라이브러리</h2>
+          </div>
+          <div class="library-content">
+            <label class="search"
+              ><span data-icon="search"></span
+              ><input
+                type="search"
+                id="search"
+                aria-label="블록 검색"
+                placeholder="블록 검색"
+            /></label>
+            <div id="catalog"></div>
+          </div>
+          <div class="library-footer">
+            <span class="hardware-icon" data-icon="box"></span>
+            <div><b>Franka FR3 Duo</b><small>M80 워크셀</small></div>
+          </div>
+        </aside>
+        <section class="workspace pane" aria-label="정책 편집기">
+          <div class="pane-head">
+            <h2><span data-icon="nodes"></span>정책 편집기</h2>
+            <button type="button" id="delete-selected" class="delete-block">
+              블록 삭제
+            </button>
+            <div class="tabs" role="group" aria-label="보기 선택">
+              <button
+                id="graph-tab"
+                class="active"
+                data-icon="nodes"
+                aria-pressed="true"
+              >
+                블록</button
+              ><button id="code-tab" data-icon="code" aria-pressed="false">
+                코드
+              </button>
+            </div>
+          </div>
+          <div class="canvas" id="canvas">
+            <div id="graph">
+              <div class="graph-title">
+                <span class="file-square" data-icon="file"></span
+                ><span>m80_assembly</span><span class="file-ext">.policy</span
+                ><button
+                  id="split"
+                  title="연속된 블록을 두 분기로 나누기"
+                  data-icon="nodes"
+                >
+                  병렬로 나누기
+                </button>
+              </div>
+              <section id="variable-panel" aria-label="정책 변수">
+                <div class="variable-heading">
+                  <strong>정책 변수</strong
+                  ><button id="add-variable" type="button">＋ 변수 추가</button>
+                </div>
+                <div id="variables"></div>
+              </section>
+              <ol id="flow" aria-label="블록 실행 순서"></ol>
+              <button class="append" id="append" data-icon="plus">
+                블록 추가
+              </button>
+            </div>
+          </div>
+          <div id="code-view" hidden>
+            <div class="code-head">
+              <span data-icon="file"></span><b>m80_assembly.py</b
+              ><button
+                class="iconbtn"
+                id="copy"
+                aria-label="컴파일된 코드 복사"
+                title="코드 복사"
+                data-icon="copy"
+              ></button>
+            </div>
+            <p id="code-state"></p>
+            <pre id="code-output"></pre>
+          </div>
+          <div class="statusbar">
+            <span><i class="dot"></i><span id="compile-status"></span></span
+            ><span id="count"></span>
+          </div>
+        </section>
+        <aside class="inspector pane" aria-label="시뮬레이션과 블록 설정">
+          <section class="sim-panel">
+            <div class="pane-head">
+              <h2><span data-icon="box"></span>시뮬레이션</h2>
+              <button
+                class="iconbtn"
+                id="camera-reset"
+                title="카메라 시점 복원"
+                aria-label="카메라 시점 복원"
+                data-icon="fit"
+              ></button>
+            </div>
+            <div class="viewport" id="viewport">
+              <div class="view-label"><i></i>M80 WORKCELL</div>
+              <div class="view-axis" aria-hidden="true">
+                <svg width="41" height="38" viewBox="0 0 41 38">
+                  <path d="M19 25V6" stroke="#7fb0f0" />
+                  <path d="m19 25 14 5" stroke="#ea9d87" />
+                  <path d="m19 25-12 5" stroke="#79d0a7" />
+                  <g font-family="monospace" font-size="7">
+                    <text x="17" y="6" fill="#a3c9ff">Z</text>
+                    <text x="34" y="33" fill="#f0b5a5">X</text>
+                    <text x="1" y="34" fill="#a1dfbd">Y</text>
+                  </g>
+                </svg>
+              </div>
+            </div>
+            <div class="player">
+              <button
+                id="play"
+                class="play"
+                title="시뮬레이션 재생"
+                aria-label="시뮬레이션 재생"
+                data-icon="play"
+              ></button
+              ><button
+                id="reset"
+                class="iconbtn"
+                title="처음으로"
+                aria-label="처음으로"
+                data-icon="reset"
+              ></button
+              ><input
+                id="seek"
+                type="range"
+                min="0"
+                max="1000"
+                value="0"
+                aria-label="재생 위치"
+              /><span class="time" id="time"></span>
+            </div>
+            <div class="sim-foot">
+              <span id="sim-state">재생 준비</span><span>기구학 미리보기</span>
+            </div>
+          </section>
+          <section class="settings">
+            <div class="pane-head">
+              <h2><span data-icon="sliders"></span>블록 설정</h2>
+              <span id="active-index" class="index-tag"></span>
+            </div>
+            <div id="settings-body"></div>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <dialog id="modal">
+      <form method="dialog" class="modal-head">
+        <h2 id="modal-title"></h2>
+        <button aria-label="닫기" class="iconbtn" data-icon="close"></button>
+      </form>
+      <div id="modal-body"></div>
+    </dialog>
+    <div id="toast" role="status"></div>
+    <script src="assets/three.min.js"></script>
+    <script src="assets/fr3.js"></script>
+    <script src="icons.js"></script>
+    <script src="ports.js"></script>
+    <script src="control.js"></script>
+    <script src="policy.js"></script>
+    <script src="scene.js"></script>
+    <script src="assets/vision-samples.js"></script>
+    <script src="vision.js"></script>
+    <script src="block-ui.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
